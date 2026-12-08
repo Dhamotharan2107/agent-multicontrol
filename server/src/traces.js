@@ -587,6 +587,15 @@ function opencodeDbPath() {
   return path.join(xdgData, 'opencode', 'opencode.db');
 }
 
+// opencode 2.x moved conversations to session_v2/session_message/session_part.
+// The 1.x tables still exist (migrated rows included), so prefer v2 when it is
+// present: every conversation the pane writes today lands there.
+function opencodeSchema(db) {
+  try {
+    return db.prepare("select 1 from sqlite_master where type = 'table' and name = 'session_v2'").get() ? 'v2' : 'v1';
+  } catch { return 'v1'; }
+}
+
 // The compaction agent's summary: `summary: true` on the assistant message, run
 // in mode/agent 'compaction'. It is context for the model, not a reply.
 // (A USER message's `summary` is an object of diffs — hence the role check.)
@@ -727,6 +736,64 @@ function dbChangeKey(p) {
 
 let ocMemo = { key: '', rows: [] };
 
+// The same digest for opencode 2.x. There the message type is a column, parts
+// live in session_part, and the operator's text sits on the message row itself.
+function readOpencodeV2(db, rows) {
+  const sessions = db.prepare('select * from session_v2').all();
+  const qTurns = db.prepare("select count(*) c from session_message where session_id = ? and time_created > ? and type = 'assistant'");
+  const qTools = db.prepare("select coalesce(json_extract(data,'$.name'), 'tool') name, count(*) c from session_part where session_id = ? and time_created > ? and type = 'tool' group by 1");
+  const qPrompts = db.prepare("select count(*) c from session_message where session_id = ? and type = 'user'");
+  const qLastUser = db.prepare("select id, time_created from session_message where session_id = ? and type = 'user' order by time_created desc limit 1");
+  const qUserText = db.prepare("select json_extract(data,'$.text') t from session_message where id = ?");
+  const qSinceTokens = db.prepare("select coalesce(sum(json_extract(data,'$.tokens.output')), 0) t from session_message where session_id = ? and time_created > ? and type = 'assistant'");
+  const qLastAnswer = db.prepare("select json_extract(p.data,'$.text') t, p.time_created ts from session_part p join session_message m on m.id = p.message_id where p.session_id = ? and p.time_created > ? and p.type = 'text' and m.type = 'assistant' and trim(json_extract(p.data,'$.text'), ' '||char(9)||char(10)||char(13)) != '' order by p.time_created desc limit 1");
+  for (const s of sessions) {
+    const st = emptyStats();
+    const dg = emptyDigest();
+    st.files = 1;
+    st.cwd = s.directory || null;
+    st.tokensIn = s.tokens_input || 0;
+    st.tokensOut = s.tokens_output || 0;
+    st.cacheRead = s.tokens_cache_read || 0;
+    st.firstTs = Number(s.time_created) || 0;
+    st.lastTs = Number(s.time_updated) || st.firstTs;
+    st.turns = qTurns.get(s.id, 0).c;
+    for (const t of qTools.all(s.id, 0)) {
+      const name = t.name || 'tool';
+      st.tools[name] = (st.tools[name] || 0) + t.c;
+      st.toolCalls += t.c;
+      if (/web/i.test(name)) st.web += t.c;
+    }
+    st.prompts = qPrompts.get(s.id).c;
+    const lastU = qLastUser.get(s.id);
+    const t0 = lastU ? Number(lastU.time_created) || 0 : 0;
+    if (lastU) {
+      const text = qUserText.get(lastU.id)?.t;
+      if (text && text.trim() && !text.trim().startsWith('<')) {
+        dg.lastPromptText = clip(text);
+        dg.lastPromptRaw = clipRaw(text);
+        dg.lastPromptTs = t0;
+      }
+      dg.sinceTurns = qTurns.get(s.id, t0).c;
+      for (const t of qTools.all(s.id, t0)) {
+        const name = t.name || 'tool';
+        dg.sinceTools[name] = (dg.sinceTools[name] || 0) + t.c;
+        dg.sinceToolCalls += t.c;
+      }
+      dg.sinceTokens = qSinceTokens.get(s.id, t0).t || 0;
+    }
+    const latestAnswer = qLastAnswer.get(s.id, 0);
+    dg.lastAnswerTs = Number(latestAnswer?.ts) || 0;
+    const lastA = qLastAnswer.get(s.id, t0);
+    if (lastA && lastA.t) {
+      dg.lastAssistantText = clip(lastA.t);
+      dg.lastAssistantMd = clipRaw(lastA.t);
+      dg.lastAssistantTs = Number(lastA.ts) || 0;
+    }
+    rows.push({ sessionId: s.id, timeCreated: Number(s.time_created) || 0, directory: s.directory || null, parsed: { stats: st, digest: dg } });
+  }
+}
+
 function readOpencode() {
   if (!DatabaseSync) return [];
   const p = opencodeDbPath();
@@ -743,6 +810,11 @@ function readOpencode() {
   try { db = new DatabaseSync(p, { readOnly: true }); } catch { mark(ocPhase); return ocMemo.rows; }
   const rows = [];
   try {
+    if (opencodeSchema(db) === 'v2') {
+      readOpencodeV2(db, rows);
+      ocMemo = { key, rows };
+      return rows;
+    }
     const sessions = db.prepare('select * from session').all();
     // Only a summary row needs more than its role, and every summary row
     // mentions 'compaction': the rest skip the other JSON lookups.
@@ -815,7 +887,10 @@ function readOpencode() {
     try { db.close(); } catch {}
     mark(ocPhase);
   }
-  ocMemo = { key, rows };
+  // A failed read must not poison the cache with an empty list: opencode writes
+  // the db while we read it, and one torn read would otherwise hide every
+  // session's stats until the file changed again.
+  if (rows.length || !ocMemo.key) ocMemo = { key, rows };
   return rows;
 }
 
@@ -829,8 +904,9 @@ export function captureOpencodeSession(directory, sinceMs, claimed) {
   let db;
   try { db = new DatabaseSync(opencodeDbPath(), { readOnly: true }); } catch { return null; }
   try {
+    const table = opencodeSchema(db) === 'v2' ? 'session_v2' : 'session';
     const rows = db.prepare(
-      'select id, time_created from session where directory = ? and time_created >= ? order by time_created desc',
+      `select id, time_created from ${table} where directory = ? and time_created >= ? order by time_created desc`,
     ).all(directory, sinceMs);
     for (const r of rows) if (!claimed || !claimed.has(r.id)) return { id: r.id, timeCreated: Number(r.time_created) || 0 };
     return null;
@@ -848,7 +924,8 @@ export function opencodeSessionExists(id) {
   let db;
   try { db = new DatabaseSync(opencodeDbPath(), { readOnly: true }); } catch { return false; }
   try {
-    return !!db.prepare('select 1 from session where id = ?').get(id);
+    const tables = opencodeSchema(db) === 'v2' ? ['session_v2', 'session'] : ['session'];
+    return tables.some((t) => !!db.prepare(`select 1 from ${t} where id = ?`).get(id));
   } catch { return false; } finally { try { db.close(); } catch {} }
 }
 
@@ -861,10 +938,12 @@ export function opencodeSessionInfo(id) {
   let db;
   try { db = new DatabaseSync(opencodeDbPath(), { readOnly: true }); } catch { return null; }
   try {
-    const row = db.prepare(
-      'select id, directory, parent_id as parentId from session where id = ?',
-    ).get(id);
-    return row ? { id: row.id, directory: row.directory || null, parentId: row.parentId || null } : null;
+    const tables = opencodeSchema(db) === 'v2' ? ['session_v2', 'session'] : ['session'];
+    for (const t of tables) {
+      const row = db.prepare(`select id, directory, parent_id as parentId from ${t} where id = ?`).get(id);
+      if (row) return { id: row.id, directory: row.directory || null, parentId: row.parentId || null };
+    }
+    return null;
   } catch { return null; } finally { try { db.close(); } catch {} }
 }
 
@@ -2733,6 +2812,61 @@ async function normalizeFx(file, out, range) {
   }
 }
 
+// opencode 2.x: the message type is a column, parts live in session_part, and
+// older assistant rows still carry their blocks inline in data.content.
+function normalizeOpencodeDbV2(db, sessionId, out) {
+  const s = db.prepare('select * from session_v2 where id = ?').get(sessionId);
+  if (!s) return;
+  out.cwd = s.directory || null;
+  out.usage = { in: s.tokens_input || 0, out: s.tokens_output || 0, cacheRead: s.tokens_cache_read || 0 };
+  out.title = s.title || out.title;
+  try { const mm = JSON.parse(s.model || 'null'); out.model = (mm && mm.id) || (typeof s.model === 'string' ? s.model : null); } catch { out.model = s.model || null; }
+  const byMsg = new Map();
+  for (const p of db.prepare('select message_id, ordinal, type, data from session_part where session_id = ? order by message_id, ordinal').all(sessionId)) {
+    let list = byMsg.get(p.message_id);
+    if (!list) byMsg.set(p.message_id, list = []);
+    list.push(p);
+  }
+  const pushBlocks = (msg, pds) => {
+    pds.forEach((pd, i) => {
+      if (pd.type === 'text' && pd.text?.trim()) msg.blocks.push(textBlock('text', pd.text));
+      else if (pd.type === 'reasoning' && (pd.text || pd.reasoning)) msg.blocks.push(textBlock('thinking', pd.text || pd.reasoning));
+      else if (pd.type === 'tool') {
+        const id = pd.id || `${msg.ts || 'm'}:${i}`;
+        msg.blocks.push({ type: 'tool_use', id, name: pd.name || pd.tool || 'tool', ...capText(pd.state?.input ?? pd.input) });
+        const res = pd.state?.content ?? pd.state?.output ?? pd.output;
+        if (res != null) msg.blocks.push({ type: 'tool_result', id, ...capText(flattenToolContent(res)) });
+      }
+    });
+  };
+  let marker = null;
+  for (const m of db.prepare('select id, type, seq, time_created, data from session_message where session_id = ? order by seq').all(sessionId)) {
+    const md = parseJson(m.data);
+    const ts = Number(m.time_created) || md.time?.created || undefined;
+    if (m.type === 'compaction') {
+      const how = md.reason === 'auto' ? 'automatic' : 'manual';
+      const summary = String(md.summary || '').trim();
+      const head = `Context compacted (${how})`;
+      marker = { role: 'assistant', ts, kind: 'partial', blocks: [{ type: 'compaction', ...capText(summary ? `${head}\n\n${summary}` : head) }] };
+      out.push(marker);
+      continue;
+    }
+    if (m.type === 'idle' || m.type === 'model-switched' || m.type === 'system' || m.type === 'synthetic') continue;
+    if (m.type === 'user') {
+      const text = String(md.text || '').trim();
+      marker = null;
+      if (text) out.push({ role: 'user', ts, blocks: [textBlock('text', text)] });
+      continue;
+    }
+    const msg = { role: 'assistant', ts, blocks: [] };
+    const parts = byMsg.get(m.id);
+    if (parts && parts.length) pushBlocks(msg, parts.map((p) => parseJson(p.data)));
+    else if (Array.isArray(md.content)) pushBlocks(msg, md.content);
+    marker = null;
+    if (msg.blocks.length) out.push(msg);
+  }
+}
+
 // ---------- SQLite harnesses ----------
 // One conversation, selected by id. NEVER copy the db: opencode's holds
 // account.access_token / refresh_token (spec §6). Read-only, off the hot path.
@@ -2740,6 +2874,7 @@ function normalizeOpencodeDb(dbPath, sessionId, out) {
   if (!DatabaseSync) { const e = new Error('node:sqlite unavailable'); e.code = 'unsupported-harness'; throw e; }
   const db = new DatabaseSync(dbPath, { readOnly: true });
   try {
+    if (opencodeSchema(db) === 'v2') { normalizeOpencodeDbV2(db, sessionId, out); return; }
     const s = db.prepare('select * from session where id = ?').get(sessionId);
     if (!s) return;
     out.cwd = s.directory || null;
