@@ -52,7 +52,7 @@ export default function BucketPrompt({ waiting, onAttached, onSkip }: {
             access to <b>Read &amp; Write</b>.
           </p>
           <img src="/install/mount-bucket.png" alt="The Mount a bucket dialog: private bucket, mount path /data, read & write" />
-          <p className="bucket-note">Mounting restarts the Space. Agent Manager finds the bucket by itself when it is back.</p>
+          <p className="bucket-note">Mounting restarts the Space. Agent Multicontrol finds the bucket by itself when it is back.</p>
         </div>
 
         {waiting ? (

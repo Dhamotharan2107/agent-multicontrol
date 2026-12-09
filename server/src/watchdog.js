@@ -20,6 +20,7 @@ export const PHASE = {
   buildTraces: 1,
   readOpencode: 2,
   readHermes: 3,
+  readKilo: 6,
   buildUsage: 4,
   readTrace: 5,
 };

@@ -124,6 +124,17 @@ RUN (m=/tmp/agy-manifest.json \
       && install -D -m 0755 antigravity /usr/local/bin/agy \
       && HOME=/tmp/agy/home agy --version) || echo "agy install failed"; \
     rm -rf /tmp/agy /tmp/agy-manifest.json
+# kilo (Kilo's own agent CLI): the release tarball carries the `kilo` binary
+# plus its sandbox helper and grammars, native like fx and agy — not an npm
+# package. Version is pinned next to its SHA-256; bump both together on a
+# factory reboot (a changed line rebuilds exactly this layer). Best-effort like
+# the npm installs above: a missing binary is "unavailable", not fatal.
+ADD https://github.com/Kilo-Org/kilocode/releases/download/v7.8.40/kilo-linux-x64.tar.gz /tmp/kilo-linux-x64.tar.gz
+RUN (echo "5ccdd8972f1b57306c28e613a1810b87a95224d966b381897a12bdae4d9bf0d1  kilo-linux-x64.tar.gz" | sha256sum -c - \
+      && tar -xzf kilo-linux-x64.tar.gz kilo \
+      && install -D -m 0755 kilo /usr/local/bin/kilo \
+      && kilo --version) || echo "kilo install failed"; \
+    rm -rf /tmp/kilo-linux-x64.tar.gz
 # ccusage powers the Usage page (token/cost aggregation across agents). Its
 # platform binary ships without an execute bit and the package tries to chmod
 # itself on first run — which fails with EPERM at runtime as the non-root user.

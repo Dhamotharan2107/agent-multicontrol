@@ -24,6 +24,8 @@ import {
 } from './config.js';
 import { startModelCatalog, launchOptions, refreshModelLists, checkLaunchChoice } from './model-catalog.js';
 import { createSkillsService, skillTargetDirs, retiredSkillTargetDirs } from './skills.js';
+import { createMcpServersService, mcpConfigPaths } from './mcp-servers.js';
+import { createMcpOAuthService } from './mcp-oauth.js';
 import { deployUpstreamTree, deployedFrom, exclusively, isBehind, upstreamShaFromMessage } from './update-deploy.js';
 import { cliUpdateStatus, startCliUpdate, configureCliUpdate } from './cli-update.js';
 import * as remote from './remote.js';
@@ -146,6 +148,8 @@ ensureWorkspaceFolders();
 // environment.md is derived from the Space configuration (generateEnvSkill), so it
 // is read-only in the editor and API and the newest generation always wins.
 const skills = createSkillsService({ sourceRoot: SKILLS_DIR, stateRoot: path.join(STATE_DIR, 'skills'), targetRoots: skillTargetDirs(), retiredRoots: retiredSkillTargetDirs(), generated: ['environment.md'] });
+const mcpServers = createMcpServersService({ sourceRoot: SKILLS_DIR, stateRoot: path.join(STATE_DIR, 'mcp-servers'), targetRoots: mcpConfigPaths(), retiredRoots: [], generated: [] });
+const mcpOAuth = createMcpOAuthService({ getTokens: mcpServers.getOAuthTokens, setTokens: mcpServers.setOAuthTokens });
 const reportSkills = (result) => {
   if (!result.ok) {
     const failures = (result.results || [result]).filter((r) => !r.ok)
@@ -155,6 +159,18 @@ const reportSkills = (result) => {
   return result;
 };
 skills.redistribute().then(reportSkills).catch((e) => console.error('[skills]', e.message));
+// MCP servers are configured once in Settings; on boot, re-apply that one
+// manifest to every CLI config so a newly supported CLI (or a reinstall) does
+// not silently lose the server.
+const reportMcp = (result) => {
+  if (!result.ok) {
+    const failures = (result.results || []).filter((r) => !r.ok)
+      .map(({ name, targets, error }) => ({ name, error, targets }));
+    console.error('[mcp] degraded distribution', JSON.stringify({ error: result.error, failures }));
+  }
+  return result;
+};
+mcpServers.redistribute().then(reportMcp).catch((e) => console.error('[mcp]', e.message));
 
 // Configure a Claude Code statusline hook that captures the official rate_limits
 // payload to disk (for the Usage page), preserving any existing settings.
@@ -712,7 +728,7 @@ api.post('/api/notify', async (req, res) => {
   if (notifyLog.length >= 6) return res.status(429).json({ error: 'rate limited — max 6 notifications per minute' });
   notifyLog.push(now);
   const r = await sendToAll({
-    title: typeof title === 'string' && title.trim() ? title.trim().slice(0, 80) : 'Agent Manager',
+    title: typeof title === 'string' && title.trim() ? title.trim().slice(0, 80) : 'Agent Multicontrol',
     body: text,
     url: typeof url === 'string' ? url.slice(0, 200) : '/',
   });
@@ -2477,9 +2493,9 @@ name: environment
 description: "READ THIS BEFORE STARTING ANY WORK. How this workspace actually behaves: what persists where, the other agents sharing it (how to see them, watch them, send them work, launch new ones), publishing results as web pages, running heavy compute as HF Jobs, notifying the operator, and which API keys are available."
 ---
 
-# Your environment: Agent Manager
+# Your environment: Agent Multicontrol
 
-You are running as a terminal session inside **Agent Manager**, a private cloud
+You are running as a terminal session inside **Agent Multicontrol**, a private cloud
 workspace (a Hugging Face Space) operated by a single user. Several AI coding
 CLIs run here side by side — Claude Code, Codex, Antigravity CLI, opencode, and Hermes —
 alongside plain shells and a file browser.
@@ -2492,7 +2508,7 @@ alongside plain shells and a file browser.
 ## What persists (and what doesn't)
 - \`/data\` is **durable storage** (a mounted bucket). Files under \`/data/workspaces/…\` survive restarts and sleep, and ordinary user config in \`$HOME\` is checkpointed to \`/data/home/…\`.
 - **Empty directories are not persisted** — only files. If a folder must exist, keep a file in it.
-- Sessions are held by the Agent Manager backend and keep running when the browser disconnects. A backend restart or Space sleep ends live processes; retained workspace files still persist.
+- Sessions are held by the Agent Multicontrol backend and keep running when the browser disconnects. A backend restart or Space sleep ends live processes; retained workspace files still persist.
 - \`$AM_LOCAL\` (\`/home/node/local\`) is the container's own disk: fast, and **not durable** outside the checkpointed agent-state and \`$HOME\` trees. A rebuild or a restart wipes uncheckpointed local checkouts and build output there. It is still the right home for git checkouts and build output — see [Git repos](#git-repos-clone-on-local-disk-push-before-you-stop).
 
 ## You may not be alone
@@ -2559,7 +2575,7 @@ Use \`POST /api/crons/$ID/run?from=$AM_ID\` to run now,
 \`"running"\`) to stop/start it, and \`DELETE /api/crons/$ID?from=$AM_ID\` to
 remove it. Run-on-restart is one fresh fire, never a replay of missed times.
 There is deliberately no overlap or spend guard: stop or delete jobs you no
-longer want. See \`docs/cron-jobs.md\` in the Agent Manager source for the full
+longer want. See \`docs/cron-jobs.md\` in the Agent Multicontrol source for the full
 request and response shapes.
 
 Your session exports the port as \`$AM_PORT\` — read it rather than trusting a
@@ -2978,6 +2994,165 @@ api.post('/api/skills/:name', express.text({ type: '*/*', limit: '5mb' }),
 api.put('/api/skills/:name', express.text({ type: '*/*', limit: '5mb' }),
   skillRoute((req) => skills.update(req.params.name, skillText(req), req.get('If-Match'))));
 api.delete('/api/skills/:name', skillRoute((req) => skills.remove(req.params.name, req.get('If-Match'))));
+
+// ---------- MCP servers ----------
+api.get('/api/mcp-servers', skillRoute(async () => {
+  try {
+    return await mcpServers.list();
+  } catch {
+    return [];
+  }
+}));
+// ---------- MCP OAuth 2.1 ----------
+// Standard metadata discovery + dynamic registration + PKCE. The browser
+// sign-in happens on the MCP server's own /authorize page; the callback here
+// exchanges the code and keeps the tokens server-side (never in the manifest
+// listing, never in the browser).
+const mcpOAuthPage = (ok, message, state) => `<!doctype html>
+<html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>${ok ? 'Connected' : 'Sign-in failed'} · Agent Manager</title>
+<style>
+body{font-family:system-ui,sans-serif;background:#0f172a;color:#f1f5f9;display:flex;min-height:100vh;align-items:center;justify-content:center;margin:0}
+.card{background:#1e293b;border:1px solid #475569;border-radius:12px;padding:28px 30px;width:min(92vw,380px);text-align:center}
+h1{font-size:17px;margin:0 0 8px}p{color:#94a3b8;font-size:13px;line-height:1.55;margin:0}
+.badge{display:inline-block;margin-bottom:12px;padding:4px 10px;border-radius:999px;font-size:11px;font-weight:600}
+.ok{background:#10b98122;color:#34d399;border:1px solid #10b98155}
+.bad{background:#f8717122;color:#f87171;border:1px solid #f8717155}
+</style></head><body><div class="card">
+<span class="badge ${ok ? 'ok' : 'bad'}">${ok ? 'OAuth connected' : 'Sign-in failed'}</span>
+<h1>${ok ? 'Authorization complete' : 'Could not authorize'}</h1>
+<p>${message}</p>
+<p style="margin-top:12px;font-size:12px">${ok ? 'This window will close automatically.' : 'Close this window and try again from Settings → MCP.'}</p>
+</div>
+<script>
+try { if (window.opener) window.opener.postMessage({ type: 'mcp-oauth', ok: ${ok ? 'true' : 'false'}, state: ${JSON.stringify(String(state || ''))}, message: ${JSON.stringify(message)} }, '*'); } catch (e) {}
+setTimeout(function () { try { window.close(); } catch (e) {} }, 900);
+</script></body></html>`;
+
+api.post('/api/mcp-servers/oauth/start', express.json({ limit: '16kb' }), async (req, res) => {
+  try {
+    const raw = String(req.body?.url || '').trim();
+    const target = new URL(raw);
+    if (!/^https?:$/.test(target.protocol)) throw new Error('OAuth needs an http:// or https:// URL');
+    const forwarded = String(req.get('x-forwarded-proto') || '').split(',')[0].trim();
+    const origin = req.get('origin') || `${forwarded || req.protocol}://${req.get('host')}`;
+    if (!/^https?:\/\//i.test(origin)) throw new Error('Could not determine the callback origin');
+    const redirectUri = `${origin.replace(/\/$/, '')}/api/mcp-servers/oauth/callback`;
+    const flow = await mcpOAuth.start(target.href, redirectUri, {
+      clientName: req.body?.clientName || 'Agent Manager',
+      scopes: String(req.body?.scopes || ''),
+    });
+    res.json(flow);
+  } catch (e) {
+    res.status(400).json({ error: e.message });
+  }
+});
+
+api.get('/api/mcp-servers/oauth/status', (req, res) => {
+  res.json(mcpOAuth.status(String(req.query.state || '')));
+});
+
+api.get('/api/mcp-servers/oauth/callback', async (req, res) => {
+  const state = String(req.query.state || '');
+  const error = req.query.error ? String(req.query.error_description || req.query.error) : '';
+  if (error) {
+    mcpOAuth.fail(state, error);
+    res.status(400).type('html').send(mcpOAuthPage(false, error, state));
+    return;
+  }
+  const code = String(req.query.code || '');
+  if (!code) {
+    mcpOAuth.fail(state, 'The server did not return an authorization code.');
+    res.status(400).type('html').send(mcpOAuthPage(false, 'The server did not return an authorization code.', state));
+    return;
+  }
+  try {
+    const result = await mcpOAuth.exchange(state, code);
+    res.type('html').send(mcpOAuthPage(true, 'The MCP server is now authorized. Tokens are kept on the server and are not shown in this page.', state));
+    return result;
+  } catch (e) {
+    mcpOAuth.fail(state, e.message);
+    res.status(400).type('html').send(mcpOAuthPage(false, e.message, state));
+  }
+});
+
+// A real connection check: enough of an MCP initialize to see whether the
+// endpoint is up and which auth model it advertises (OAuth 2.1 or bearer).
+api.post('/api/mcp-servers/probe', express.json({ limit: '16kb' }), skillRoute(async (req) => {
+  const raw = String(req.body?.url || '').trim();
+  let target;
+  try {
+    target = new URL(raw);
+    if (!/^https?:$/.test(target.protocol)) throw new Error('bad protocol');
+  } catch {
+    const error = new Error('Enter a valid http:// or https:// URL');
+    error.status = 400;
+    throw error;
+  }
+  const token = await mcpOAuth.accessToken(target.href).catch(() => null);
+  const supplied = req.body?.headers && typeof req.body.headers === 'object' && !Array.isArray(req.body.headers)
+    ? Object.fromEntries(Object.entries(req.body.headers)
+      .filter(([key, value]) => /^[a-z0-9-]+$/i.test(key) && value !== undefined && value !== null && String(value) !== '')
+      .filter(([key]) => !['content-type', 'accept', 'host', 'content-length', 'mcp-protocol-version'].includes(key.toLowerCase()))
+      .map(([key, value]) => [key.toLowerCase(), String(value)]))
+    : {};
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 8000);
+  try {
+    const response = await fetch(target.href, {
+      method: 'POST',
+      redirect: 'manual',
+      signal: controller.signal,
+      headers: {
+        'content-type': 'application/json',
+        accept: 'application/json, text/event-stream',
+        'mcp-protocol-version': '2025-06-18',
+        ...(token ? { authorization: `Bearer ${token}` } : {}),
+        ...supplied,
+      },
+      body: JSON.stringify({
+        jsonrpc: '2.0', id: 1, method: 'initialize',
+        params: { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'agent-manager', version: '1' } },
+      }),
+    });
+    const challenge = response.headers.get('www-authenticate') || '';
+    const metadata = /resource_metadata="([^"]+)"/i.exec(challenge)?.[1];
+    const oauth = /oauth/i.test(challenge) || Boolean(metadata);
+    let bodyText = '';
+    if (response.status < 400) {
+      bodyText = await response.text().catch(() => '');
+    }
+    let parsed = null;
+    try { parsed = JSON.parse(bodyText); } catch { /* SSE or empty */ }
+    const result = parsed?.result;
+    return {
+      ok: response.ok || response.status === 401,
+      reachable: true,
+      authenticated: (Boolean(token) || Boolean(supplied.authorization)) && response.ok,
+      status: response.status,
+      auth: oauth ? 'oauth' : response.status === 401 ? 'bearer' : 'none',
+      metadataUrl: metadata || null,
+      protocol: result?.protocolVersion,
+      server: result?.serverInfo?.name || result?.serverInfo?.title,
+    };
+  } catch (e) {
+    return {
+      ok: false,
+      reachable: false,
+      auth: 'unknown',
+      error: e.name === 'AbortError' ? 'The server did not answer within 8 seconds' : e.message,
+    };
+  } finally {
+    clearTimeout(timer);
+  }
+}));
+api.get('/api/mcp-servers/:name', skillRoute((req) => mcpServers.get(req.params.name)));
+const mcpText = (req) => req.get('content-length') === '0' ? '' : req.body;
+api.post('/api/mcp-servers/:name', express.text({ type: '*/*', limit: '5mb' }),
+  skillRoute((req) => mcpServers.create(req.params.name, mcpText(req))));
+api.put('/api/mcp-servers/:name', express.text({ type: '*/*', limit: '5mb' }),
+  skillRoute((req) => mcpServers.update(req.params.name, mcpText(req), req.get('If-Match'))));
+api.delete('/api/mcp-servers/:name', skillRoute((req) => mcpServers.remove(req.params.name, req.get('If-Match'))));
 
 // ---------- file browser (for the Files agent) ----------
 app.use('/api/file-links', fileLinksRouter({ roots: fileLinkRoots(WORKSPACES_DIR), getSession: store.get }));
@@ -4540,7 +4715,7 @@ setTimeout(() => {
       : runstate.reviveOnBoot({
         ...loadAmConfig().revive,
         // The Overview reply box's path: privacy-lock aware, submit confirmed.
-        send: (s, text, { runId, signal }) => deliver(s, { text }, 'Agent Manager', { signal, runId }),
+        send: (s, text, { runId, signal }) => deliver(s, { text }, 'Agent Multicontrol', { signal, runId }),
         scope: lockScope,
       }).catch((e) => console.error('[revive]', e && e.message));
     done.then(() => runstate.startRunstateWatch());
@@ -4548,7 +4723,7 @@ setTimeout(() => {
 }, 8000);
 
 server.listen(PORT, BIND_HOST, () => {
-  console.log(`Agent Manager ${BIND_HOST}:${PORT}  engine=libghostty${ghosttyReady() ? '' : ' (UNAVAILABLE)'}  data=${DATA_DIR}`);
+  console.log(`Agent Multicontrol ${BIND_HOST}:${PORT}  engine=libghostty${ghosttyReady() ? '' : ' (UNAVAILABLE)'}  data=${DATA_DIR}`);
   console.log('⚠  No authentication: this app trusts whoever can reach it.');
   console.log('   Keep this Space PRIVATE — a public instance gives anyone a shell + your logged-in agents.');
   // A container restart puts /app back to the image: re-apply the persisted PR

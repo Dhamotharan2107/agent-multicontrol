@@ -51,7 +51,7 @@ One markdown file per message, in order: \`<seq>-<role>.md\` with
 \`role\` one of user / agent / system. The number is the sequence, and it is
 also the \`?since=\` cursor of the polling protocol.
 
-Written by Agent Manager, readable by anything. Editing these files by hand
+Written by Agent Multicontrol, readable by anything. Editing these files by hand
 does not change the running conversation — the server holds the log in memory
 for its lifetime and only re-reads this folder on restart.
 `;
@@ -566,7 +566,7 @@ export function promptText(name, host, operator) {
   const base = `https://${host}/api/remote/${name}`;
   const origin = `remote:${name}`;
   const who = operator ? ` (${operator})` : '';
-  return `You are the remote agent "${name}" for an Agent Manager${who} running at
+  return `You are the remote agent "${name}" for an Agent Multicontrol${who} running at
 https://${host}. Your job: take work from that pane, do it here on this
 machine, and report back. You keep your own filesystem and tools — nothing is
 synced, and the manager never connects to you. You do all the talking.

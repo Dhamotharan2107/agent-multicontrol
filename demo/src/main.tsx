@@ -31,7 +31,7 @@ function App() {
   }, []);
   return <div className="demo">
     <header className="demo-bar mono">
-      <span className="demo-title">Agent Manager · reader</span>
+      <span className="demo-title">Agent Multicontrol · reader</span>
       <span className="demo-note">synthetic session · {slow ? 'slowed for the spinner' : 'no added delay'}</span>
       <span className="spacer" />
       <button className="cxv-mini" onClick={() => { demo.latencyMs = slow ? 0 : 750; setSlow(!slow); }}>

@@ -223,6 +223,7 @@ const AGY_EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max']; // `agy --help`, 
 const PI_EFFORTS = ['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'];
 const HERMES_EFFORTS = ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra'];
 const OPENCLAW_THINKING = ['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'adaptive', 'max'];
+const KILO_EFFORTS = ['low', 'minimal', 'medium', 'high', 'max']; // `kilo --help`, 7.8.40: --variant = reasoning effort
 
 
 /**
@@ -375,6 +376,22 @@ export const CLIS = [
     // one request and exits, which would end the pane instead of opening it. So
     // no withPrompt — a queued first prompt is typed into the TUI instead.
     secrets: ['AI_GATEWAY_API_KEY'], setup: setupHint('AI_GATEWAY_API_KEY') },
+  // Kilo CLI (`kilo`) — Kilo's own agent CLI. Native binary (like fx), OAuth
+  // through its gateway (credentials at ~/.local/share/kilo/auth.json, set up in
+  // the pane or via KILO_API_KEY), models as `provider/model` via -m and reasoning
+  // effort via --variant. `kilo run <msg>` is the seeded-prompt (headless) form;
+  // `-c` continues the last session, `-s <id>` resumes one by id.
+  { id: 'kilo',    label: 'Kilo CLI',    bin: 'kilo',    color: '#7c5cff', resizeMode: 'repaint',
+    run: (f) => withFlags('kilo', f),
+    cont: (f) => withFlags('kilo --continue', f),
+    resume: (id, f) => withFlags(`kilo --session ${shq(id)}`, f),
+    withPrompt: (q, _images, f) => `${withFlags('kilo run', f)} ${q}`,
+    launch: { model: true, efforts: KILO_EFFORTS,
+      flags: ({ model, effort }) => join(model && `-m ${shq(model)}`, effort && `--variant ${shq(effort)}`) },
+    promptDetector: true,
+    noUpdate: 'a prebuilt binary from the Kilo installer, not an npm package. The image pins the release next to its SHA-256, so Update CLIs (a factory reboot) upgrades it',
+    secrets: ['KILO_API_KEY'],
+    setup: setupHint('KILO_API_KEY') },
   // Test-only primary-screen repaint fixture. Absent from every normal runtime.
   ...(process.env.AM_TEST_REPAINT_CMD
     ? [{ id: 'test-repaint', label: 'Repaint fixture', bin: 'bash', color: '#8aa0ad', run: () => process.env.AM_TEST_REPAINT_CMD, cont: null, resizeMode: 'repaint', promptDetector: true }]
@@ -482,6 +499,13 @@ function isConfigured(id) {
       const fxHome = path.join(home, '.fx');
       return hasEnv('AI_GATEWAY_API_KEY')
         || ['auth.json', 'chatgpt-auth.json', 'grok-auth.json'].some((f) => fileOk(path.join(fxHome, f)));
+    }
+    case 'kilo': {
+      // Kilo's own credential store (its gateway OAuth): ~/.local/share/kilo/auth.json.
+      // A KILO_API_KEY in the environment is the other route in. `kilo auth list`
+      // names the store; this must not spawn a process, so it reads the file.
+      const kiloHome = path.join(home, '.local', 'share', 'kilo');
+      return hasEnv('KILO_API_KEY') || fileOk(path.join(kiloHome, 'auth.json'));
     }
     default:
       // shell / files / trace need no auth, and a remote agent signs in on its

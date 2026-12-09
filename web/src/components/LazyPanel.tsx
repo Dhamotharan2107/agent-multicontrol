@@ -40,7 +40,7 @@ export default function LazyPanel<T>({ load, render, what, onClose, closeLabel =
   return (
     <div className={`${cls} lazy-failed`} role="alert">
       <div className="lazy-card">
-        <div className="lazy-title">{stale ? 'Agent Manager was updated' : `Couldn’t load ${what}`}</div>
+        <div className="lazy-title">{stale ? 'Agent Multicontrol was updated' : `Couldn’t load ${what}`}</div>
         <div className="lazy-msg">
           {stale
             ? 'A newer version was deployed since this page loaded, so this tab can’t fetch that part any more. Reload to get the new version — finish or copy anything unsent first.'

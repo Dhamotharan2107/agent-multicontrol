@@ -29,7 +29,7 @@ export function ancestorOrigins({ win }: FrameEnv): string[] | null {
   // be identified by anything the page sees (document.referrer names whoever
   // navigated the frame, not its parent), so the ancestry is unverified and the
   // caller fails closed. That includes the Hub's embed in such browsers: it
-  // shows the "Open Agent Manager" button, which still works.
+  // shows the "Open Agent Multicontrol" button, which still works.
   try { return readableAncestors(win); } catch { return null; }
 }
 

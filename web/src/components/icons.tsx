@@ -278,7 +278,7 @@ export const PlusGlyph = ({ className }: { className?: string }) => (
 // The AM ligature: rectangular A and M sharing their middle stroke under one
 // continuous roof. One 4-unit stroke, 4-unit counters.
 export const AmMark = ({ className }: { className?: string }) => (
-  <svg className={className} viewBox="0 0 28 24" fill="currentColor" aria-label="Agent Manager">
+  <svg className={className} viewBox="0 0 28 24" fill="currentColor" aria-label="Agent Multicontrol">
     <path fillRule="evenodd" d="M0 0H28V24H24V4H20V24H16V4H12V24H8V14H4V24H0ZM4 4H8V10H4Z" />
   </svg>
 );

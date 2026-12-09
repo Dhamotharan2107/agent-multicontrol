@@ -2,7 +2,7 @@
   "name": "agent-manager-web",
   "private": true,
   "version": "0.1.0",
-  "description": "Agent Manager web frontend (Vite + React + xterm.js)",
+  "description": "Agent Multicontrol web frontend (Vite + React + xterm.js)",
   "license": "Apache-2.0",
   "repository": {
     "type": "git",

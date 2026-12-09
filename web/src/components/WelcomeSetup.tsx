@@ -90,7 +90,7 @@ export default function WelcomeSetup({
         <div className="setup-warn" role="status">
           <span className="setup-warn-ico"><LockGlyph /></span>
           <div>
-            <b>Check this Space is private before signing in.</b> Agent Manager has no login of its
+            <b>Check this Space is private before signing in.</b> Agent Multicontrol has no login of its
             own, so anyone who can open this Space can use the credentials you add here. Its storage
             bucket could not be verified as private.
           </div>
@@ -108,7 +108,7 @@ export default function WelcomeSetup({
           )}
           {anyKeyOnly && (local ? (
             <p>
-              <b>Or use an API key.</b> Set it in the environment Agent Manager runs in — an
+              <b>Or use an API key.</b> Set it in the environment Agent Multicontrol runs in — an
               <span className="mono"> export</span> in the service's unit or shell — then restart
               it. Keys are read at startup.
             </p>
@@ -129,7 +129,7 @@ export default function WelcomeSetup({
         <div className="setup-row setup-empty">
           <span className="setup-name">No agent CLIs are installed yet</span>
           <p className="setup-note">
-            Agent Manager runs the agents' own command-line tools, and outside the container image
+            Agent Multicontrol runs the agents' own command-line tools, and outside the container image
             they are not installed for you. From the checkout:
           </p>
           <div className="setup-cmd">

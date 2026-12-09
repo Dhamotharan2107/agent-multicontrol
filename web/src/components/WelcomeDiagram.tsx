@@ -47,7 +47,7 @@ export default function WelcomeDiagram() {
         ))}
 
         {/* hub: AM = the Space */}
-        <text className="wd-lbl" x="320" y="88" textAnchor="middle">Agent Manager</text>
+        <text className="wd-lbl" x="320" y="88" textAnchor="middle">Agent Multicontrol</text>
         <rect className="wd-hub" x="268" y="96" width="104" height="64" rx="11" />
         <svg x="302" y="112" width="36" height="30" viewBox="0 0 28 24"><AmMark className="wd-am" /></svg>
 

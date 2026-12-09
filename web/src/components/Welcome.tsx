@@ -26,7 +26,7 @@ const ITEMS: { icon: ReactNode; title: string; body: ReactNode }[] = [
   {
     icon: <PlusGlyph />,
     title: 'Use any agent or harness in one click',
-    body: <>Claude Code, Codex, Antigravity, opencode, Hermes, OpenClaw, fx and more, side by side. Hit <b>+</b>, pick one, and it walks you through login on first launch.</>,
+    body: <>Claude Code, Codex, Antigravity, opencode, Hermes, OpenClaw, Kilo and fx and more, side by side. Hit <b>+</b>, pick one, and it walks you through login on first launch.</>,
   },
   {
     icon: <KeyGlyph />,
@@ -93,7 +93,7 @@ export default function Welcome({
         <div className="welcome-head">
           <span className="welcome-mark"><AmMark /></span>
           <div>
-            <h2 id="welcome-title">Welcome to Agent Manager</h2>
+            <h2 id="welcome-title">Welcome to Agent Multicontrol</h2>
             <p>Run a fleet of AI coding agents from one place. Always on, always yours.</p>
           </div>
         </div>

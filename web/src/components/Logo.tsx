@@ -1,12 +1,12 @@
 import { FolderGlyph, ListGlyph, RemoteGlyph } from './icons';
 
 // Black logos invert on the dark theme; white logos invert on the light theme.
-const INVERT_DARK = new Set(['shell', 'opencode', 'fx']);
+const INVERT_DARK = new Set(['shell', 'opencode', 'fx', 'kilo']);
 const INVERT_LIGHT = new Set(['hermes']);
 // Shipped raster logos under /logos/<cli>.png. Any other session CLI (such as a
 // removed legacy harness like `gemini`) renders an explicit unavailable-CLI
 // glyph instead of requesting a 404 or impersonating a Shell session.
-const KNOWN_LOGOS = new Set(['shell', 'claude', 'codex', 'antigravity', 'opencode', 'pi', 'hermes', 'openclaw', 'fx']);
+const KNOWN_LOGOS = new Set(['shell', 'claude', 'codex', 'antigravity', 'opencode', 'pi', 'hermes', 'openclaw', 'fx', 'kilo']);
 
 // A state frame must follow the tile exactly, so expose the two pieces of tile
 // geometry rather than making that component repeat Logo's sizing arithmetic.

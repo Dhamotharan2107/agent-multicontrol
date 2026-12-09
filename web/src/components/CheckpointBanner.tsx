@@ -2,7 +2,7 @@ import type { CheckpointHealth } from '../api';
 
 const NAMES: Record<string, string> = {
   claude: 'Claude Code', codex: 'Codex', openclaw: 'OpenClaw',
-  pi: 'pi', opencode: 'opencode', hermes: 'Hermes', fx: 'fx', antigravity: 'Antigravity', home: 'Home',
+  pi: 'pi', opencode: 'opencode', hermes: 'Hermes', fx: 'fx', antigravity: 'Antigravity', kilo: 'Kilo CLI', home: 'Home',
 };
 const when = (at: number | null) => (at ? new Date(at).toLocaleString() : null);
 

@@ -61,7 +61,7 @@ const STALE_SNAPSHOT_DAYS = 30;
 // take input. Addressed to every revived agent rather than only those caught
 // mid-turn: an idle one has lost its listeners too, and the text itself tells
 // one that had finished that there is nothing to pick up.
-export const CONTINUE_TEXT = '[Agent Manager:] Agent Manager was restarted, which interrupted this session: '
+export const CONTINUE_TEXT = '[Agent Multicontrol:] Agent Multicontrol was restarted, which interrupted this session: '
   + 'running tool calls and background listeners were stopped. If your turn was not finished, continue where '
   + 'you left off and restart any listeners you need. If it was, there is nothing to do.';
 // A resumed TUI replays its conversation before it can take input; a long one

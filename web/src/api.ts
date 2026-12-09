@@ -650,7 +650,7 @@ export const subscribePush = (subscription: PushSubscription) =>
 export const unsubscribePush = (endpoint: string) =>
   fetch('/api/push/unsubscribe', { method: 'POST', headers: HEADERS, body: JSON.stringify({ endpoint }) }).then(json);
 export const sendTestNotification = (): Promise<{ ok: boolean; sent: number; devices: number }> =>
-  fetch('/api/notify', { method: 'POST', headers: HEADERS, body: JSON.stringify({ title: 'Agent Manager', body: 'Test notification — agents can reach this device.' }) }).then(json);
+  fetch('/api/notify', { method: 'POST', headers: HEADERS, body: JSON.stringify({ title: 'Agent Multicontrol', body: 'Test notification — agents can reach this device.' }) }).then(json);
 
 // ---- trace analytics ----
 export interface TraceStats {
@@ -1170,6 +1170,76 @@ export const saveSkill = (name: string, content: string, revision: string): Prom
   fetch(`/api/skills/${encodeURIComponent(name)}`, { method: 'PUT', headers: { 'content-type': 'text/plain', 'If-Match': revision }, body: content }).then(jsonOrError);
 export const deleteSkill = (name: string, revision: string): Promise<SkillResult> =>
   fetch(`/api/skills/${encodeURIComponent(name)}`, { method: 'DELETE', headers: { 'If-Match': revision } }).then(jsonOrError);
+
+// ---- MCP servers ----
+export type McpAuth = 'none' | 'bearer' | 'oauth';
+
+export interface McpServer {
+  name: string;
+  transport?: 'stdio' | 'http' | 'sse';
+  url?: string;
+  command?: string;
+  args?: string[];
+  auth?: McpAuth;
+  env?: Record<string, string>;
+  headers?: Record<string, string>;
+  oauth?: { clientId?: string; scopes?: string };
+  createdAt?: string;
+  updatedAt?: string;
+  revision?: string;
+}
+
+export interface McpProbeResult {
+  ok: boolean;
+  reachable: boolean;
+  authenticated?: boolean;
+  status?: number;
+  auth: 'none' | 'bearer' | 'oauth' | 'unknown';
+  protocol?: string;
+  server?: string;
+  metadataUrl?: string;
+  error?: string;
+}
+
+export interface McpServerResult {
+  ok: boolean; status: 'complete' | 'partial'; source: string; manifest: string; error?: string;
+  revision?: string;
+  value?: McpServer;
+  targets: { path?: string; status: string; error?: string }[];
+}
+
+export const listMcpServers = (): Promise<McpServer[]> => fetch('/api/mcp-servers').then(jsonOrError);
+export const getMcpServer = (name: string): Promise<McpServer> =>
+  fetch(`/api/mcp-servers/${encodeURIComponent(name)}`).then(jsonOrError);
+export interface McpOAuthStart {
+  authorizeUrl: string;
+  state: string;
+  expiresIn: number;
+  authServer?: string;
+}
+
+export interface McpOAuthStatus {
+  ok: boolean;
+  pending?: boolean;
+  url?: string;
+  expiresAt?: number;
+  scope?: string;
+  error?: string;
+}
+
+export const startMcpOAuth = (url: string, scopes = '', clientName = 'Agent Manager'): Promise<McpOAuthStart> =>
+  fetch('/api/mcp-servers/oauth/start', { method: 'POST', headers: HEADERS, body: JSON.stringify({ url, scopes, clientName }) }).then(jsonOrError);
+export const getMcpOAuthStatus = (state: string): Promise<McpOAuthStatus> =>
+  fetch(`/api/mcp-servers/oauth/status?state=${encodeURIComponent(state)}`).then(jsonOrError);
+
+export const probeMcpServer = (url: string, headers?: Record<string, string>): Promise<McpProbeResult> =>
+  fetch('/api/mcp-servers/probe', { method: 'POST', headers: HEADERS, body: JSON.stringify({ url, headers }) }).then(jsonOrError);
+export const createMcpServer = (name: string, value: McpServer): Promise<McpServerResult> =>
+  fetch(`/api/mcp-servers/${encodeURIComponent(name)}`, { method: 'POST', headers: HEADERS, body: JSON.stringify(value) }).then(jsonOrError);
+export const updateMcpServer = (name: string, value: McpServer, revision?: string): Promise<McpServerResult> =>
+  fetch(`/api/mcp-servers/${encodeURIComponent(name)}`, { method: 'PUT', headers: revision ? { ...HEADERS, 'If-Match': revision } : HEADERS, body: JSON.stringify(value) }).then(jsonOrError);
+export const removeMcpServer = (name: string): Promise<McpServerResult> =>
+  fetch(`/api/mcp-servers/${encodeURIComponent(name)}`, { method: 'DELETE' }).then(jsonOrError);
 
 // ---- the API log (Settings → API log) ----
 // Written by operationMiddleware: every mutating call, plus the one read that is

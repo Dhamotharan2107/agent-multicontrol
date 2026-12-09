@@ -20,6 +20,7 @@ const loadUsage = () => import('./UsagePanel');
 const loadApiLog = () => import('./ApiLog');
 const loadSkills = () => import('./SkillsEditor');
 const loadCron = () => import('./CronSettings');
+const loadMcpe = () => import('./McpServersEditor');
 const loadPreview = () => import('./DevPreviewPanel');
 
 // 'already the latest' and 'updated' must not read the same: a run where
@@ -652,7 +653,7 @@ export default function SettingsView({
                     other global npm install.{!cu.prefix && (
                       <> Set <span className="mono">NPM_CONFIG_PREFIX</span> to a directory this
                       process owns, or <span className="mono">npm install -g</span> may need root.</>
-                    )} Restart Agent Manager to pick up a new version.
+                    )} Restart Agent Multicontrol to pick up a new version.
                   </>
                 )}
               </div>
@@ -989,7 +990,7 @@ export default function SettingsView({
                       <div className="s-label">Tell restarted agents to continue</div>
                       <div className="s-help">
                         A restart stops whatever an agent was doing — tool calls, background listeners. Once each
-                        restarted agent is ready, Agent Manager sends it one message saying so, and it picks up an
+                        restarted agent is ready, Agent Multicontrol sends it one message saying so, and it picks up an
                         unfinished turn by itself. Off: they wait for you.
                       </div>
                     </div>
@@ -1059,7 +1060,7 @@ export default function SettingsView({
 
             <div className="setting-row">
               <div>
-                <div className="s-label">Update Agent Manager</div>
+                <div className="s-label">Update Agent Multicontrol</div>
                 <div className="s-help">
                   Pulls the latest app version from{' '}
                   {upd?.sourceUrl
@@ -1137,6 +1138,13 @@ export default function SettingsView({
             <h2>Cron</h2>
             <p className="s-help cron-intro">Send a prompt to an agent on a schedule. Jobs persist across Space restarts; if the named agent does not exist when a job fires, it is created first.</p>
             <LazyPanel load={loadCron} what="the cron page" render={(m) => <m.default clis={clis} />} />
+          </div>
+        )}
+        {page === 'mcp' && (
+          <div className="settings-page mcp-page">
+            <h2>MCP</h2>
+            <p className="s-help mcp-intro">Manage MCP server connections for CLIs like opencode, Claude Code, and Gemini.</p>
+            <LazyPanel load={loadMcpe} what="the MCP page" render={(m) => <m.default />} />
           </div>
         )}
     </>

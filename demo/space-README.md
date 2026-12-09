@@ -1,5 +1,5 @@
 ---
-title: Agent Manager reader demo
+title: Agent Multicontrol reader demo
 emoji: 📖
 colorFrom: gray
 colorTo: blue
@@ -8,9 +8,9 @@ app_file: index.html
 pinned: false
 ---
 
-# Agent Manager · reader demo
+# Agent Multicontrol · reader demo
 
-The real session reader from Agent Manager, on a synthetic conversation. No
+The real session reader from Agent Multicontrol, on a synthetic conversation. No
 sidebar, no settings, no setup.
 
 It runs the production `ConversationView`, `ReaderStore`, `readerModel`
@@ -39,7 +39,7 @@ contract the server does.
 
 `session.raw.jsonl` is a synthetic **Codex rollout** — the format the harness
 writes, injected envelopes and all. `session.jsonl` is what this page serves:
-the output of Agent Manager's own normalizer over that file, one reader turn per
+the output of Agent Multicontrol's own normalizer over that file, one reader turn per
 line (`{ id, role, ts, kind?, blocks: [...] }`), which is exactly what a trace
 window returns.
 

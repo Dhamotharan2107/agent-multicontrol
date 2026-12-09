@@ -28,7 +28,7 @@ export default function UntrustedFrame({ onTrusted }: { onTrusted: () => void })
   return (
     <div className="framed-elsewhere" style={{ display: 'flex', height: '100%', alignItems: 'center', justifyContent: 'center', padding: 24 }}>
       <div style={{ maxWidth: 420, textAlign: 'center' }}>
-        <h2 style={{ fontSize: 16, marginBottom: 8 }}>Agent Manager is embedded in another site</h2>
+        <h2 style={{ fontSize: 16, marginBottom: 8 }}>Agent Multicontrol is embedded in another site</h2>
         <p style={{ fontSize: 13, opacity: 0.7, marginBottom: 16 }}>
           For your safety it only runs in its own tab or on its Hugging Face Space page.
         </p>
@@ -37,7 +37,7 @@ export default function UntrustedFrame({ onTrusted }: { onTrusted: () => void })
           // The app's root, nothing from this address: whoever framed us chose
           // its path, parameters and hash.
           onClick={() => window.open(appRootUrl(), '_blank', 'noopener,noreferrer')}
-        >Open Agent Manager</button>
+        >Open Agent Multicontrol</button>
       </div>
     </div>
   );

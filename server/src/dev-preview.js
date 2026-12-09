@@ -376,7 +376,7 @@ export function createDevPreview({
   };
   const gitBase = [
     '-c', 'protocol.allow=never', '-c', `protocol.${testRemote ? 'file' : 'https'}.allow=always`,
-    '-c', 'user.name=Agent Manager preview', '-c', 'user.email=preview@agent-manager.local',
+    '-c', 'user.name=Agent Multicontrol preview', '-c', 'user.email=preview@agent-manager.local',
     '-c', 'core.hooksPath=/dev/null', '-c', 'advice.detachedHead=false',
   ];
 

@@ -47,7 +47,7 @@ export default function FileLinkPage({ request, embedded = false, onBack, onClos
       resolved.current.current = canonical;
       if (!embedded) {
         history.replaceState(null, '', fileLinkUrl(canonical));
-        document.title = nameOf(next) + ' · Agent Manager';
+        document.title = nameOf(next) + ' · Agent Multicontrol';
       }
     }).catch((err) => {
       if (!alive) return;
@@ -77,7 +77,7 @@ export default function FileLinkPage({ request, embedded = false, onBack, onClos
         <div className="file-link-path" title={target?.absolute || request.file}>{target?.absolute || request.file}</div>
       </div>
       {onClose && <button className="mini-btn" onClick={onClose} title={closeLabel} aria-label={closeLabel}><CloseGlyph /></button>}
-      {!embedded && <a className="mini-btn" href={appUrl()} target="_blank" rel="noopener noreferrer">Agent Manager ↗</a>}
+      {!embedded && <a className="mini-btn" href={appUrl()} target="_blank" rel="noopener noreferrer">Agent Multicontrol ↗</a>}
     </header>
     <div className="file-link-tools">
       {kind && <span className="mono">{kind} · read-only</span>}

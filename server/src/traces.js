@@ -20,7 +20,7 @@ import { embeddedImage, imageBlock, readImageRef, readImageRefWith } from './tra
 
 // Workspace-wide trace analytics: parse every Claude transcript and Codex
 // rollout on the Space into per-conversation stats (turns, tool calls, web
-// searches, tokens), attribute them to Agent Manager sessions where possible
+// searches, tokens), attribute them to Agent Multicontrol sessions where possible
 // (Claude: transcript filename == sessionUuid; Codex: pinned codexSessionId),
 // and aggregate the rest as "other".
 //
@@ -587,6 +587,12 @@ function opencodeDbPath() {
   return path.join(xdgData, 'opencode', 'opencode.db');
 }
 
+// Kilo CLI keeps opencode's v1 schema in its own database (see readHarnessDb).
+function kiloDbPath() {
+  const xdgData = process.env.XDG_DATA_HOME || path.join(process.env.HOME || '', '.local', 'share');
+  return path.join(xdgData, 'kilo', 'kilo.db');
+}
+
 // opencode 2.x moved conversations to session_v2/session_message/session_part.
 // The 1.x tables still exist (migrated rows included), so prefer v2 when it is
 // present: every conversation the pane writes today lands there.
@@ -735,6 +741,7 @@ function dbChangeKey(p) {
 }
 
 let ocMemo = { key: '', rows: [] };
+let kiloMemo = { key: '', rows: [] };
 
 // The same digest for opencode 2.x. There the message type is a column, parts
 // live in session_part, and the operator's text sits on the message row itself.
@@ -794,25 +801,30 @@ function readOpencodeV2(db, rows) {
   }
 }
 
-function readOpencode() {
+/**
+ * One harness database, walked with the same v1/v2 reader. Kilo CLI forked
+ * opencode and kept its schema verbatim (session/message/part with JSON
+ * payloads), so the ONLY difference between the two is which file to open —
+ * hence `p` and the per-database cache box `memo`.
+ */
+function readHarnessDb(p, memo, phaseCode) {
   if (!DatabaseSync) return [];
-  const p = opencodeDbPath();
   const ck = dbChangeKey(p);
   if (!ck) return [];
-  if (ocMemo.key === ck.key) return ocMemo.rows;
+  if (memo.key === ck.key) return memo.rows;
   // actively written db on the FUSE mount: serve the previous read (first read allowed)
-  if (ocMemo.key && Date.now() - ck.hotMs < 8_000) return ocMemo.rows;
+  if (memo.key && Date.now() - ck.hotMs < 8_000) return memo.rows;
   const key = ck.key;
   let db;
   // Synchronous DB read — the historically wedge-prone spot. Breadcrumb it so a
   // stall while it runs is attributed (see watchdog.js).
-  const ocPhase = mark(PHASE.readOpencode);
-  try { db = new DatabaseSync(p, { readOnly: true }); } catch { mark(ocPhase); return ocMemo.rows; }
+  const ocPhase = mark(phaseCode);
+  try { db = new DatabaseSync(p, { readOnly: true }); } catch { mark(ocPhase); return memo.rows; }
   const rows = [];
   try {
     if (opencodeSchema(db) === 'v2') {
       readOpencodeV2(db, rows);
-      ocMemo = { key, rows };
+      memo.key = key; memo.rows = rows;
       return rows;
     }
     const sessions = db.prepare('select * from session').all();
@@ -890,9 +902,12 @@ function readOpencode() {
   // A failed read must not poison the cache with an empty list: opencode writes
   // the db while we read it, and one torn read would otherwise hide every
   // session's stats until the file changed again.
-  if (rows.length || !ocMemo.key) ocMemo = { key, rows };
+  if (rows.length || !memo.key) { memo.key = key; memo.rows = rows; }
   return rows;
 }
+
+const readOpencode = () => readHarnessDb(opencodeDbPath(), ocMemo, PHASE.readOpencode);
+const readKilo = () => readHarnessDb(kiloDbPath(), kiloMemo, PHASE.readKilo);
 
 // Fallback discovery for installations where the exact-event plugin is absent:
 // newest opencode conversation in `directory` created at/after `sinceMs` and
@@ -1633,7 +1648,7 @@ async function buildImpl() {
   const byFxId = new Map(sessions.filter((s) => s.fxSessionId).map((s) => [s.fxSessionId, s]));
   // Only UNPINNED panes may claim a log by folder. A pinned pane already knows
   // exactly which conversation is its own, and a folder can hold several fx
-  // sessions (older ones, or some started outside Agent Manager) — letting those
+  // sessions (older ones, or some started outside Agent Multicontrol) — letting those
   // land on the pinned tile merges foreign turns and tokens into it, and the
   // newest of them would win the digest while the pane resumes something else.
   const byFxCwd = new Map();
@@ -1692,21 +1707,28 @@ async function buildImpl() {
   // folder alone (legacy sessions, dedicated folders).
   const ocRows = readOpencode();
   const ocById = new Map(ocRows.map((r) => [r.sessionId, r]));
-  const pinnedIds = new Set(sessions.filter((s) => s.cli === 'opencode' && s.opencodeSessionId).map((s) => s.opencodeSessionId));
-  const attributed = new Set();
-  for (const s of sessions.filter((x) => x.cli === 'opencode' && x.opencodeSessionId)) {
-    const r = ocById.get(s.opencodeSessionId);
-    if (r) { attribute(s, r.parsed); attributed.add(r.sessionId); }
-  }
-  const opencodeByDir = new Map();
-  for (const s of sessions.filter((x) => x.cli === 'opencode' && !x.opencodeSessionId)) {
+  // kilo CLI uses the same v1 schema; read its own DB and attribute by session
+  // matching through cwd/directory, since kilo row sessionIds are internal DB ids
+  // that don't directly match Agent Manager session ids.
+  const kiloRows = readKilo();
+  const kiloSessions = sessions.filter((s) => s.cli === 'kilo');
+  const kiloByCwd = new Map();
+  for (const s of kiloSessions) {
     const key = path.resolve(WORKSPACES_DIR, s.path ?? s.id);
-    opencodeByDir.set(key, opencodeByDir.has(key) ? 'ambiguous' : s);
+    kiloByCwd.set(key, s);
   }
-  for (const r of ocRows) {
-    if (attributed.has(r.sessionId) || pinnedIds.has(r.sessionId)) continue; // placed by pin, or reserved for one
-    const hit = r.directory ? opencodeByDir.get(path.resolve(r.directory)) : null;
-    attribute(hit && hit !== 'ambiguous' ? hit : null, r.parsed);
+  // Also try matching by the row's sessionId against AM session ids
+  for (const r of kiloRows) {
+    let session = null;
+    if (r.directory) {
+      const hit = kiloByCwd.get(path.resolve(r.directory));
+      if (hit) { session = hit; }
+    }
+    if (!session) {
+      const maybe = sessions.find((s) => s.id === r.sessionId || s.opencodeSessionId === r.sessionId);
+      if (maybe) { session = maybe; }
+    }
+    if (session) { attribute(session, r.parsed); }
   }
 
   // Hermes: same story — sessions record their cwd.
@@ -3110,8 +3132,15 @@ async function parseTraceFile(harness, file, sessionId, range = null, allowSubag
     case 'openclaw': await normalizeOpenClaw(file, out, range); break;
     case 'fx': await normalizeFx(file, out, range); break;
     case 'sts': await normalizeSts(file, out, range); break;
-    case 'opencode': normalizeOpencodeDb(file, sessionId, out); break;
+    case 'opencode': normalizeOpencodeDb(opencodeDbPath(), sessionId, out); break;
     case 'hermes': normalizeHermesDb(file, sessionId, out); break;
+    case 'kilo': {
+      // Kilo forked opencode and kept its v1 schema verbatim (session/message/
+      // part with JSON payloads), so its conversation is read by the same
+      // normalizer, pointed at kilo's own database.
+      normalizeOpencodeDb(kiloDbPath(), sessionId, out);
+      break;
+    }
     case 'antigravity': normalizeAgyDb(file, out); break;
     default: { const e = new Error(`no trace reader for '${harness}'`); e.code = 'unsupported-harness'; throw e; }
   }
@@ -3511,7 +3540,7 @@ async function serveTrace({ key, harness, file, sessionId, size, stat, decorate,
 }
 
 /**
- * Read one session's trace, paginated. `session` is an Agent Manager session
+ * Read one session's trace, paginated. `session` is an Agent Multicontrol session
  * record; locating the file is delegated to findTrace() in share.js, which
  * already handles all five harnesses, per-session pins, cwd attribution,
  * ambiguity refusal and codex subagent rollouts. Do not reimplement it.
@@ -4049,7 +4078,7 @@ export async function searchTraceByPath(file, opts = {}, allowSubagent = false) 
     stat: st, harness, file, sessionId: null, size: st.size, allowSubagent }, opts);
 }
 
-/** Search one session's transcript. `session` is an Agent Manager session
+/** Search one session's transcript. `session` is an Agent Multicontrol session
  * record; locating the file is delegated to findTrace() exactly as reads are. */
 export async function searchTrace(session, opts = {}) {
   const hit = await findTrace(session, store.list());

@@ -1554,7 +1554,7 @@ export default function App() {
             so an unsent draft is not lost to an automatic reload. */}
         {updateReady && (
           <div className="bkfail" role="status">
-            <span className="bkfail-txt"><b>Agent Manager was updated.</b> Reload to run the new version.</span>
+            <span className="bkfail-txt"><b>Agent Multicontrol was updated.</b> Reload to run the new version.</span>
             <button className="bkfail-link" onClick={() => location.reload()}>reload</button>
           </div>
         )}

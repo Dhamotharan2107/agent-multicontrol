@@ -20,7 +20,7 @@ export const LAUNCH_FILM = {
 // The standard GitHub mark.
 function GitHubLink() {
   return (
-    <a className="install-github" href={REPO_URL} target="_blank" rel="noreferrer" aria-label="Agent Manager on GitHub" title="Agent Manager on GitHub">
+    <a className="install-github" href={REPO_URL} target="_blank" rel="noreferrer" aria-label="Agent Multicontrol on GitHub" title="Agent Multicontrol on GitHub">
       <svg viewBox="0 0 16 16" aria-hidden="true">
         <path fill="currentColor" d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z" />
       </svg>
@@ -60,7 +60,7 @@ function MockSidebar() {
   return (
     <aside className="sidebar mock-side" aria-hidden="true">
       <div className="brand">
-        <div className="logo"><AmMark className="am-mark" /><h1>Agent Manager</h1></div>
+        <div className="logo"><AmMark className="am-mark" /><h1>Agent Multicontrol</h1></div>
         <div className="brand-actions">
           <span className="icon-btn add-btn"><PlusGlyph /></span>
           <span className="icon-btn"><SlidersGlyph /></span>
@@ -198,7 +198,7 @@ api.duplicate_repo(
             <Title>{checking ? 'Checking that this Space is private…' : 'Couldn’t re-verify that this Space is private'}</Title>
             <p className="locked-lead">
               {checking ? (
-                <>Agent Manager only serves terminals once it has confirmed that this Space and the
+                <>Agent Multicontrol only serves terminals once it has confirmed that this Space and the
                 bucket mounted at <span className="mono">/data</span> are <b>private</b>. That check is
                 running now; the app opens by itself as soon as it succeeds.</>
               ) : (
@@ -254,7 +254,7 @@ api.duplicate_repo(
       <div className="main locked-main">
         <div className="install">
           <div>
-            <Title>Set up the Agent Manager in two steps</Title>
+            <Title>Set up the Agent Multicontrol in two steps</Title>
             <p className="locked-lead">
               A private cloud workspace for Claude Code, Codex, opencode and friends —
               dispatch agents from anywhere, they keep working when you close the tab.
@@ -274,7 +274,7 @@ api.duplicate_repo(
           <figure className="install-film">
             {/* No autoplay: nothing downloads until the visitor presses play. */}
             <video controls preload="none" playsInline poster={LAUNCH_FILM.poster} src={LAUNCH_FILM.src}
-              aria-label="Agent Manager launch film" />
+              aria-label="Agent Multicontrol launch film" />
             <figcaption><a href={LAUNCH_FILM.hd} target="_blank" rel="noreferrer">Watch in 1080p ↗</a></figcaption>
           </figure>
 

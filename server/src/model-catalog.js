@@ -23,6 +23,7 @@
 //  - antigravity: `agy models` — TSV `id<TAB>label`, asked over the network,
 //              with the same key provider as a launch
 //  - hermes  : its own provider model cache (~/.hermes/provider_models_cache.json)
+//  - kilo    : `kilo models`
 // openclaw and fx take no model at launch, so they get no list.
 import fs from 'node:fs';
 import os from 'node:os';
@@ -108,6 +109,23 @@ export function parseAgyModels(stdout) {
     .map(([id, label]) => ({ id: id.trim(), label: label.trim() || undefined }));
 }
 
+/** Kilo's list: `kilo/<provider>/<model>` per line; some tiers carry a `~` prefix. */
+export function parseKiloModels(stdout) {
+  const out = [];
+  const seen = new Set();
+  for (const raw of String(stdout || '').split('\n')) {
+    const line = raw.trim();
+    if (!line) continue;
+    const rest = line.replace(/^kilo\//, '').replace(/^~/, '');
+    const slash = rest.lastIndexOf('/');
+    const id = slash > 0 ? `${rest.slice(0, slash)}/${rest.slice(slash + 1)}` : rest;
+    if (!LAUNCH_MODEL.test(id) || seen.has(id)) continue;
+    seen.add(id);
+    out.push({ id, label: id });
+  }
+  return out;
+}
+
 /** Hermes' cache: { <provider>: { models: [id | {id}] } } → `<provider>/<id>`. */
 export function parseHermesCache(json) {
   const out = [];
@@ -181,6 +199,7 @@ const SOURCES = {
   pi: piSource(),
   opencode: async () => ({ models: parseOpencodeModels(await runList('opencode models')), source: 'opencode models' }),
   antigravity: async () => ({ models: parseAgyModels(await runList(agyCommand('models'))), source: 'agy models' }),
+  kilo: async () => ({ models: parseKiloModels(await runList('kilo models')), source: 'kilo models' }),
   hermes: async () => {
     const file = path.join(process.env.HOME || os.homedir(), '.hermes', 'provider_models_cache.json');
     return { models: parseHermesCache(JSON.parse(fs.readFileSync(file, 'utf8'))), source: '~/.hermes/provider_models_cache.json' };

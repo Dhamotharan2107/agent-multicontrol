@@ -418,7 +418,7 @@ export const fmtClock = (ms?: number) =>
 // statuses: completed, failed, killed.
 // Claude spawns with `Agent` (older CLIs: `Task`); codex spawns with
 // `spawn_agent` in its `collaboration` namespace. The first cut of this feature
-// treated `collaboration.spawn_agent` as Agent Manager's own peer-spawning tool
+// treated `collaboration.spawn_agent` as Agent Multicontrol's own peer-spawning tool
 // and excluded codex on that basis. That was wrong: a real run on this machine
 // produced three rollouts whose headers name the pane as `parent_thread_id`
 // with `thread_source: "subagent"`, and codex itself called them "native

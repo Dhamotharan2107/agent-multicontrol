@@ -2,7 +2,7 @@
   "name": "agent-manager-server",
   "version": "0.1.0",
   "private": true,
-  "description": "Agent Manager backend (Express + ws + node-pty + libghostty-vt)",
+  "description": "Agent Multicontrol backend (Express + ws + node-pty + libghostty-vt)",
   "license": "Apache-2.0",
   "repository": {
     "type": "git",

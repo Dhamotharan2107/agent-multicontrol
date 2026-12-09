@@ -351,6 +351,7 @@ export default function Sidebar({
     opencode: 'open-source agent, your choice of model',
     hermes: "Nous Research's agent",
     openclaw: 'open-source Claude Code fork',
+    kilo: "Kilo's coding agent",
     qwen: "Alibaba's coding agent",
     remote: 'an agent running on another machine',
     // no em-dash in a blurb: the tooltip already joins label and blurb with one
@@ -793,7 +794,7 @@ export default function Sidebar({
       <div className="brand">
         <div className="logo">
           <AmMark className="am-mark" />
-          <h1>Agent Manager</h1>
+          <h1>Agent Multicontrol</h1>
         </div>
         <div className="brand-actions">
           <button

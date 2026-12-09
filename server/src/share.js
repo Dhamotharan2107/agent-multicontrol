@@ -339,6 +339,9 @@ async function findFxEvents(session, allSessions = []) {
 
 const opencodeDbPath = () =>
   path.join(process.env.XDG_DATA_HOME || path.join(process.env.HOME || '', '.local', 'share'), 'opencode', 'opencode.db');
+// Kilo CLI forked opencode and keeps the same schema in its own database.
+const kiloDbPath = () =>
+  path.join(process.env.XDG_DATA_HOME || path.join(process.env.HOME || '', '.local', 'share'), 'kilo', 'kilo.db');
 const hermesDbPath = () => path.join(process.env.HOME || '', '.hermes', 'state.db');
 
 /**
@@ -369,6 +372,27 @@ async function findDbSession(session, allSessions) {
     const id = await queryNewest(db, 'select id from sessions where cwd = ? order by started_at desc limit 1', workdir);
     return id && { db, sessionId: String(id) };
   }
+  if (session.cli === 'kilo') {
+    const db = kiloDbPath();
+    if (!fs.existsSync(db)) return null;
+    if (rivals) return null;
+    // Match by directory: kilo sessions store directory as cwd, AM sessions store
+    // path separately. Try matching the AM session's path/id against kilo DB sessions.
+    // First, try direct directory match
+    let id = await queryNewest(db, 'select id from session where directory = ? order by time_updated desc limit 1', workdir);
+    if (!id) {
+      // Fallback: match the pane's folder against any kilo session's directory.
+      // Kilo records the raw cwd, which may not include WORKSPACES_DIR.
+      const rows = await queryRows(db, 'select id, directory from session order by time_updated desc');
+      for (const ks of rows) {
+        if ((ks.directory || '').includes(folder) || folder.includes(ks.directory || '')) {
+          id = ks.id;
+          break;
+        }
+      }
+    }
+    return id && { db, sessionId: id };
+  }
   return null;
 }
 
@@ -383,6 +407,18 @@ async function queryNewest(dbPath, sql, arg) {
     const row = db.prepare(sql).get(arg);
     return (row && row.id) || null;
   } catch { return null; } finally { try { db?.close(); } catch {} }
+}
+
+// The rows of one tiny read-only query, for the shape checks that need more than
+// a single id (see the kilo directory fallback).
+async function queryRows(dbPath, sql) {
+  let DatabaseSync;
+  try { ({ DatabaseSync } = await import('node:sqlite')); } catch { return []; }
+  let db;
+  try {
+    db = new DatabaseSync(dbPath, { readOnly: true });
+    return db.prepare(sql).all();
+  } catch { return []; } finally { try { db?.close(); } catch {} }
 }
 
 /**
@@ -441,6 +477,11 @@ export async function findTrace(session, allSessions = []) {
       const p = findAgyConversation(session, allSessions);
       return p && { src: p, sessionId: path.basename(p, '.db') };
     }
+    case 'kilo': {
+      // Kilo CLI stores transcripts in ~/.local/share/kilo/kilo.db with v1 schema
+      const hit = await findDbSession(session, allSessions);
+      return hit && { src: hit.db, sessionId: hit.sessionId };
+    }
     case 'opencode':
     case 'hermes': {
       const hit = await findDbSession(session, allSessions);
@@ -493,7 +534,7 @@ ${gateBlock}---
 
 # ${title}
 
-One ${harnessLabel} session, exported from [Agent Manager](https://huggingface.co/spaces/lvwerra/agent-manager-template).
+One ${harnessLabel} session, exported from [Agent Multicontrol](https://huggingface.co/spaces/lvwerra/agent-manager-template).
 
 ${gated
     ? '> **Access: approved people only.** The repo name, this card and the file list are public; reading the trace requires per-user approval.'
@@ -694,7 +735,7 @@ export const hub = {
   // only writes to a repo that exists, and `parentCommit` makes the Hub refuse
   // it unless the head is still the commit we verified.
   upload: (repo, dir, { parentCommit }) => commitDir(repo, dir, {
-    parentCommit, summary: 'Add Agent Manager session trace',
+    parentCommit, summary: 'Add Agent Multicontrol session trace',
   }),
   grant: (repo, user) => hfApi(`/api/datasets/${repo}/user-access-request/grant`, { method: 'POST', body: { user } }),
   sleep: (ms) => new Promise((r) => setTimeout(r, ms)),
@@ -707,7 +748,7 @@ const freshSuffix = () => crypto.randomBytes(5).toString('hex');
 // A gated share's repo name, card title and file list are public even though the
 // trace is not, so none of them may come from the session: no name, no id.
 const GATED_TRACE_NAME = 'trace.jsonl';
-const NEUTRAL_TITLE = 'Agent Manager session';
+const NEUTRAL_TITLE = 'Agent Multicontrol session';
 
 /** Why a share stopped, in words the dialog can show as-is. */
 function shareError(status, code, message, share) {
@@ -751,7 +792,7 @@ export async function shareSession(session, { visibility = 'public', name, grant
   const repo = gated ? `${ns}/am-session-${freshSuffix()}` : `${ns}/am-session-${slug}-${freshSuffix()}`;
   const url = `${HF}/datasets/${repo}`;
 
-  const title = gated ? NEUTRAL_TITLE : `Agent Manager session — ${session.name || slug}`;
+  const title = gated ? NEUTRAL_TITLE : `Agent Multicontrol session — ${session.name || slug}`;
   const { dir, report } = await buildBundle(session, {
     title, visibility, allSessions, traceName: gated ? GATED_TRACE_NAME : undefined,
   });
